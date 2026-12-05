@@ -1,6 +1,14 @@
+import { memo } from 'react'
+
 const HOLES = [0, 72, 144, 216, 288]
 
-export function FilmReel({ size = 240, className }: { size?: number; className?: string }) {
+export const FilmReel = memo(function FilmReel({
+  size = 240,
+  className,
+}: {
+  size?: number
+  className?: string
+}) {
   return (
     <svg
       className={className}
@@ -30,4 +38,4 @@ export function FilmReel({ size = 240, className }: { size?: number; className?:
       </g>
     </svg>
   )
-}
+})

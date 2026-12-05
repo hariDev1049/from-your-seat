@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import type { Hall, Seat } from '../data/theatres'
 
 type RowGroup = {
@@ -26,9 +26,33 @@ type Props = {
   onSelect: (seat: Seat) => void
 }
 
-export function SeatMap({ hall, selectedId, onSelect }: Props) {
-  const rows = rowsOf(hall)
-  const kinds = new Set(hall.seats.map((seat) => seat.kind))
+const SeatButton = memo(function SeatButton({
+  seat,
+  selected,
+  onSelect,
+}: {
+  seat: Seat
+  selected: boolean
+  onSelect: (seat: Seat) => void
+}) {
+  return (
+    <button
+      type="button"
+      role="gridcell"
+      className={`seat ${seat.kind}${selected ? ' selected' : ''}`}
+      aria-label={`Row ${seat.row}, seat ${seat.number}, ${seat.section}. Show the screen from here.`}
+      aria-pressed={selected}
+      title={`${seat.row}${seat.number}`}
+      onClick={() => onSelect(seat)}
+    >
+      {selected ? seat.number : ''}
+    </button>
+  )
+})
+
+export const SeatMap = memo(function SeatMap({ hall, selectedId, onSelect }: Props) {
+  const rows = useMemo(() => rowsOf(hall), [hall])
+  const kinds = useMemo(() => new Set(hall.seats.map((seat) => seat.kind)), [hall])
   const mapRef = useRef<HTMLDivElement>(null)
   let lastSection = ''
 
@@ -62,20 +86,13 @@ export function SeatMap({ hall, selectedId, onSelect }: Props) {
               if (previous && seat.x - previous.x > 0.95) {
                 cells.push(<span className="aisle" key={`gap-${seat.id}`} />)
               }
-              const selected = seat.id === selectedId
               cells.push(
-                <button
+                <SeatButton
                   key={seat.id}
-                  type="button"
-                  role="gridcell"
-                  className={`seat ${seat.kind}${selected ? ' selected' : ''}`}
-                  aria-label={`Row ${seat.row}, seat ${seat.number}, ${seat.section}. Show the screen from here.`}
-                  aria-pressed={selected}
-                  title={`${seat.row}${seat.number}`}
-                  onClick={() => onSelect(seat)}
-                >
-                  {selected ? seat.number : ''}
-                </button>,
+                  seat={seat}
+                  selected={seat.id === selectedId}
+                  onSelect={onSelect}
+                />,
               )
             })
             return (
@@ -115,4 +132,4 @@ export function SeatMap({ hall, selectedId, onSelect }: Props) {
       </ul>
     </div>
   )
-}
+})

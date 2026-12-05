@@ -6,14 +6,9 @@ export type Trailer = {
 
 export const trailers: Trailer[] = [
   {
-    src: '/trailers/big-buck-bunny.m4v',
-    title: 'Big Buck Bunny',
-    credit: 'Trailer © Blender Foundation, www.bigbuckbunny.org, CC BY 3.0',
-  },
-  {
-    src: '/trailers/sintel.mp4',
-    title: 'Sintel',
-    credit: 'Trailer © Blender Foundation, www.sintel.org, CC BY 3.0',
+    src: '/trailers/tears-of-steel.mp4',
+    title: 'Tears of Steel',
+    credit: 'Trailer © Blender Foundation, tears-of-steel.org, CC BY 3.0',
   },
 ]
 

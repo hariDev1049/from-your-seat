@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { SeatMap } from './components/SeatMap'
-import { ScreenView } from './components/ScreenView'
 import { FilmReel } from './components/Reel'
 import {
   ArrowLeft,
@@ -12,11 +11,24 @@ import {
   Shuffle,
 } from './components/Icons'
 import { theatres, type Hall, type Seat, type Theatre } from './data/theatres'
-import { nextTrailer, randomTrailer, type Trailer } from './data/trailers'
+import { nextTrailer, randomTrailer, trailers, type Trailer } from './data/trailers'
 import { describeView, offsetLabel } from './lib/describe'
 import { useRoute } from './lib/route'
 
-type Filter = 'all' | 'multiplex' | 'single'
+// Three.js only loads with the preview page, and again as soon as a seat is picked.
+const ScreenView = lazy(() => import('./components/ScreenView').then((module) => ({ default: module.ScreenView })))
+
+const FILTERS = [
+  ['all', 'All'],
+  ['multiplex', 'Multiplex'],
+  ['single', 'Single screen'],
+] as const
+
+type Filter = (typeof FILTERS)[number][0]
+
+function preloadScreen() {
+  void import('./components/ScreenView')
+}
 
 export function App() {
   const { route, go, back } = useRoute()
@@ -43,6 +55,43 @@ export function App() {
       ? (hall.seats.find((item) => item.id === route.seatId) ?? null)
       : null
 
+  const openTheatre = useCallback(
+    (next: Theatre) => {
+      go({ page: 'theatre', theatreId: next.id, hallId: next.halls[0].id, seatId: null })
+    },
+    [go],
+  )
+  const backToList = useCallback(() => back({ page: 'list' }), [back])
+  const changeHall = useCallback(
+    (id: string) => {
+      if (!theatre) return
+      go({ page: 'theatre', theatreId: theatre.id, hallId: id, seatId: null }, 'replace')
+    },
+    [go, theatre],
+  )
+  const selectSeat = useCallback(
+    (next: Seat) => {
+      if (!theatre || !hall) return
+      preloadScreen()
+      go({ page: 'theatre', theatreId: theatre.id, hallId: hall.id, seatId: next.id }, 'replace')
+    },
+    [go, theatre, hall],
+  )
+  const openPreview = useCallback(() => {
+    if (!theatre || !hall || !seat) return
+    setTrailer(randomTrailer())
+    go({ page: 'preview', theatreId: theatre.id, hallId: hall.id, seatId: seat.id })
+  }, [go, theatre, hall, seat])
+  const backToSeats = useCallback(() => {
+    if (!theatre || !hall || !seat) return
+    back({ page: 'theatre', theatreId: theatre.id, hallId: hall.id, seatId: seat.id })
+  }, [back, theatre, hall, seat])
+  const switchTrailer = useCallback(() => setTrailer((current) => nextTrailer(current)), [])
+  const resetList = useCallback(() => {
+    setQuery('')
+    setFilter('all')
+  }, [])
+
   const pageKey = route.page === 'list' ? 'list' : `${route.page}:${route.theatreId}`
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -65,10 +114,8 @@ export function App() {
         hall={hall}
         seat={seat}
         trailer={trailer}
-        onBack={() =>
-          back({ page: 'theatre', theatreId: theatre.id, hallId: hall.id, seatId: seat.id })
-        }
-        onSwitchTrailer={() => setTrailer((current) => nextTrailer(current))}
+        onBack={backToSeats}
+        onSwitchTrailer={switchTrailer}
       />
     )
   }
@@ -79,16 +126,10 @@ export function App() {
         theatre={theatre}
         hall={hall}
         seat={seat}
-        onBack={() => back({ page: 'list' })}
-        onHall={(id) => go({ page: 'theatre', theatreId: theatre.id, hallId: id, seatId: null }, 'replace')}
-        onSeat={(next) =>
-          go({ page: 'theatre', theatreId: theatre.id, hallId: hall.id, seatId: next.id }, 'replace')
-        }
-        onPreview={() => {
-          if (!seat) return
-          setTrailer(randomTrailer())
-          go({ page: 'preview', theatreId: theatre.id, hallId: hall.id, seatId: seat.id })
-        }}
+        onBack={backToList}
+        onHall={changeHall}
+        onSeat={selectSeat}
+        onPreview={openPreview}
       />
     )
   }
@@ -100,14 +141,13 @@ export function App() {
       theatres={shown}
       onQuery={setQuery}
       onFilter={setFilter}
-      onOpen={(next) =>
-        go({ page: 'theatre', theatreId: next.id, hallId: next.halls[0].id, seatId: null })
-      }
+      onOpen={openTheatre}
+      onReset={resetList}
     />
   )
 }
 
-function TopBar({
+const TopBar = memo(function TopBar({
   title,
   subtitle,
   onBack,
@@ -138,9 +178,9 @@ function TopBar({
       </div>
     </header>
   )
-}
+})
 
-function Segmented<T extends string>({
+const Segmented = memo(function Segmented<T extends string>({
   label,
   value,
   options,
@@ -167,7 +207,45 @@ function Segmented<T extends string>({
       ))}
     </div>
   )
-}
+}) as <T extends string>(props: {
+  label: string
+  value: T
+  options: ReadonlyArray<readonly [T, ReactNode]>
+  onChange: (value: T) => void
+}) => ReactNode
+
+const HomeHero = memo(function HomeHero() {
+  return (
+    <section className="hero">
+      <div className="hero-inner">
+        <div className="hero-copy">
+          <p className="kicker">Now showing in Mysuru</p>
+          <h1>
+            See the screen <span>before</span> you pick a seat
+          </h1>
+          <p className="lede">
+            Choose a theatre, tap any seat, and watch a trailer from that exact spot. Nothing is booked here.
+          </p>
+          <ol className="steps">
+            <li>
+              <b>1</b> Pick a theatre
+            </li>
+            <li>
+              <b>2</b> Tap a seat
+            </li>
+            <li>
+              <b>3</b> Watch from there
+            </li>
+          </ol>
+        </div>
+        <div className="hero-art">
+          <FilmReel size={220} className="reel big" />
+          <FilmReel size={120} className="reel small" />
+        </div>
+      </div>
+    </section>
+  )
+})
 
 function ListPage({
   query,
@@ -176,6 +254,7 @@ function ListPage({
   onQuery,
   onFilter,
   onOpen,
+  onReset,
 }: {
   query: string
   filter: Filter
@@ -183,46 +262,23 @@ function ListPage({
   onQuery: (value: string) => void
   onFilter: (value: Filter) => void
   onOpen: (theatre: Theatre) => void
+  onReset: () => void
 }) {
-  const groups =
-    filter === 'all'
-      ? [
-          { title: 'Multiplexes', items: list.filter((item) => item.format === 'multiplex') },
-          { title: 'Single screens', items: list.filter((item) => item.format === 'single') },
-        ].filter((group) => group.items.length > 0)
-      : [{ title: null, items: list }]
+  const groups = useMemo(
+    () =>
+      filter === 'all'
+        ? [
+            { title: 'Multiplexes', items: list.filter((item) => item.format === 'multiplex') },
+            { title: 'Single screens', items: list.filter((item) => item.format === 'single') },
+          ].filter((group) => group.items.length > 0)
+        : [{ title: null, items: list }],
+    [list, filter],
+  )
 
   return (
     <>
       <TopBar title="From your seat" subtitle="Mysuru theatres" />
-      <section className="hero">
-        <div className="hero-inner">
-          <div className="hero-copy">
-            <p className="kicker">Now showing in Mysuru</p>
-            <h1>
-              See the screen <span>before</span> you pick a seat
-            </h1>
-            <p className="lede">
-              Choose a theatre, tap any seat, and watch a trailer from that exact spot. Nothing is booked here.
-            </p>
-            <ol className="steps">
-              <li>
-                <b>1</b> Pick a theatre
-              </li>
-              <li>
-                <b>2</b> Tap a seat
-              </li>
-              <li>
-                <b>3</b> Watch from there
-              </li>
-            </ol>
-          </div>
-          <div className="hero-art">
-            <FilmReel size={220} className="reel big" />
-            <FilmReel size={120} className="reel small" />
-          </div>
-        </div>
-      </section>
+      <HomeHero />
 
       <main className="page list-page">
         <div className="tools">
@@ -240,11 +296,7 @@ function ListPage({
             label="Theatre type"
             value={filter}
             onChange={onFilter}
-            options={[
-              ['all', 'All'],
-              ['multiplex', 'Multiplex'],
-              ['single', 'Single screen'],
-            ]}
+            options={FILTERS}
           />
         </div>
 
@@ -255,14 +307,7 @@ function ListPage({
         {list.length === 0 ? (
           <div className="empty">
             <p>No theatre matches that.</p>
-            <button
-              type="button"
-              className="btn ghost"
-              onClick={() => {
-                onQuery('')
-                onFilter('all')
-              }}
-            >
+            <button type="button" className="btn ghost" onClick={onReset}>
               Show all theatres
             </button>
           </div>
@@ -276,27 +321,38 @@ function ListPage({
               ) : null}
               <div className="cards">
                 {group.items.map((theatre) => (
-                  <TicketCard key={theatre.id} theatre={theatre} onOpen={() => onOpen(theatre)} />
+                  <TicketCard key={theatre.id} theatre={theatre} onOpen={onOpen} />
                 ))}
               </div>
             </section>
           ))
         )}
-
-        <p className="fine">
-          These 14 theatres were selling tickets online in Mysuru in September 2026. A hall can close or
-          renovate after that. Seat plans are typical layouts for comparing front, middle, side and balcony,
-          not the theatre’s official chart.
-        </p>
       </main>
+
+      <footer className="site-footer">
+        <div className="site-footer-inner">
+          <p>
+            These 14 theatres were selling tickets online in Mysuru in September 2026. A hall can close or renovate
+            after that. Seat plans are typical layouts for comparing front, middle, side and balcony, not the
+            theatre’s official chart.
+          </p>
+          <p className="site-footer-brand">From your seat · Not linked to any theatre or booking site</p>
+        </div>
+      </footer>
     </>
   )
 }
 
-function TicketCard({ theatre, onOpen }: { theatre: Theatre; onOpen: () => void }) {
+const TicketCard = memo(function TicketCard({
+  theatre,
+  onOpen,
+}: {
+  theatre: Theatre
+  onOpen: (theatre: Theatre) => void
+}) {
   const halls = theatre.halls.length
   return (
-    <button type="button" className="ticket" onClick={onOpen}>
+    <button type="button" className="ticket" onClick={() => onOpen(theatre)}>
       <span className="ticket-body">
         <span className="ticket-main">
           <span className="ticket-kicker">{theatre.area}</span>
@@ -314,16 +370,16 @@ function TicketCard({ theatre, onOpen }: { theatre: Theatre; onOpen: () => void 
       </span>
     </button>
   )
-}
+})
 
-function ShowLink({ href, label }: { href: string; label: string }) {
+const ShowLink = memo(function ShowLink({ href, label }: { href: string; label: string }) {
   return (
     <a className="show-link" href={href} target="_blank" rel="noopener noreferrer">
       {label}
       <ExternalLink size={15} />
     </a>
   )
-}
+})
 
 function TheatrePage({
   theatre,
@@ -342,7 +398,11 @@ function TheatrePage({
   onSeat: (seat: Seat) => void
   onPreview: () => void
 }) {
-  const facts = seat ? describeView(hall, seat) : null
+  const facts = useMemo(() => (seat ? describeView(hall, seat) : null), [hall, seat])
+  const hallOptions = useMemo(
+    () => theatre.halls.map((item) => [item.id, item.name] as const),
+    [theatre.halls],
+  )
 
   return (
     <>
@@ -359,7 +419,7 @@ function TheatrePage({
               label="Hall"
               value={hall.id}
               onChange={onHall}
-              options={theatre.halls.map((item) => [item.id, item.name] as const)}
+              options={hallOptions}
             />
           ) : (
             <span className="hall-name">{hall.name}</span>
@@ -420,7 +480,7 @@ function PreviewPage({
   onBack: () => void
   onSwitchTrailer: () => void
 }) {
-  const facts = describeView(hall, seat)
+  const facts = useMemo(() => describeView(hall, seat), [hall, seat])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -440,7 +500,9 @@ function PreviewPage({
         backLabel="Seats"
       />
       <main className="preview-main">
-        <ScreenView key={`${theatre.id}-${hall.id}-${trailer.src}`} hall={hall} seat={seat} trailer={trailer} />
+        <Suspense fallback={<div className="stage"><p className="stage-fallback">Loading the screen…</p></div>}>
+          <ScreenView key={`${theatre.id}-${hall.id}-${trailer.src}`} hall={hall} seat={seat} trailer={trailer} />
+        </Suspense>
         <div className="readout">
           <dl className="stats">
             <div>
@@ -462,10 +524,12 @@ function PreviewPage({
               <ArrowLeft size={18} />
               Change seat
             </button>
-            <button type="button" className="btn ghost" onClick={onSwitchTrailer}>
-              <Shuffle size={18} />
-              Another trailer
-            </button>
+            {trailers.length > 1 ? (
+              <button type="button" className="btn ghost" onClick={onSwitchTrailer}>
+                <Shuffle size={18} />
+                Another trailer
+              </button>
+            ) : null}
             <a className="btn ghost" href={theatre.showtimes.bookmyshow} target="_blank" rel="noopener noreferrer">
               <Clock size={18} />
               Shows &amp; timings
