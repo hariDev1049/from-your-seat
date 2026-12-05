@@ -168,8 +168,12 @@ export function ScreenView({ hall, seat, trailer }: Props) {
         dummy.updateMatrix()
         cushions.setMatrixAt(index, dummy.matrix)
 
-        dummy.position.set(item.x, item.floorY + 0.92, item.z + deep * 0.42)
-        dummy.scale.set(wide, 0.78, 0.1)
+        // Empty seat backs stop below the next row's eyes. The old 78 cm backs
+        // rose above eye level in the flat single-screen stalls and hid the screen.
+        const backHeight = item.kind === 'recliner' ? 0.42 : 0.46
+        const backTop = item.floorY + (item.kind === 'recliner' ? 0.9 : 0.98)
+        dummy.position.set(item.x, backTop - backHeight / 2, item.z + deep * 0.36)
+        dummy.scale.set(wide * 0.92, backHeight, 0.08)
         dummy.updateMatrix()
         backs.setMatrixAt(index, dummy.matrix)
         index += 1
